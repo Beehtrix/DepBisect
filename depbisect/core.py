@@ -134,6 +134,20 @@ class SearchDeadline:
         return max(0.0, self.clock() - self.started)
 
 
+def _validate_changes(changes) -> None:
+    seen = set()
+    for change in changes:
+        if not isinstance(change, Change):
+            raise ValueError("changes must contain Change records")
+        name = change.name
+        if not isinstance(name, str) or not DIST_NAME.fullmatch(name) or name != canonical(name):
+            raise ValueError(f"invalid package name in change: {name!r}")
+        if name in seen:
+            raise ValueError(f"duplicate change for package {name}")
+        if change.before == change.after:
+            raise ValueError(f"change for {name} has no difference between before and after")
+        seen.add(name)
+
 def isolate(changes: tuple[Change, ...], probe: Callable, budget: int = 64, *, repeats: int = 1,
             deadline: SearchDeadline | None = None, find_disjoint: bool = False) -> Result:
     """Find locally 1-minimal failing subsets under one shared search allowance."""
@@ -141,6 +155,7 @@ def isolate(changes: tuple[Change, ...], probe: Callable, budget: int = 64, *, r
         raise ValueError("budget must be an integer >= 2")
     if type(repeats) is not int or repeats < 1:
         raise ValueError("repeats must be a positive integer")
+    _validate_changes(changes)
     cache = {}
     trials = []
     def evaluate(candidate):

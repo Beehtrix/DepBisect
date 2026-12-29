@@ -96,6 +96,40 @@ class Core(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "budget"):
                     isolate(self.changes, probe, budget=budget)
 
+    def test_invalid_changes_rejected_before_probing(self):
+        def probe(changes):
+            self.fail("invalid changes must not execute any probes")
+
+        invalid = (
+            ((Change("a", "1", "2"), Change("a", "2", "3")), "duplicate"),
+            ((Change("a", "1", "2"), Change("b", "1", "2"), Change("a", None, "1")), "duplicate"),
+            ((Change("a", "1", "1"),), "no difference"),
+            ((Change("a", None, None),), "no difference"),
+            ((Change("Bad_Name", "1", "2"),), "invalid package name"),
+            ((Change("a b", "1", "2"),), "invalid package name"),
+            ((Change("a/b", "1", "2"),), "invalid package name"),
+            ((Change("", "1", "2"),), "invalid package name"),
+            ((Change(None, "1", "2"),), "invalid package name"),
+        )
+        for changes, message in invalid:
+            with self.subTest(changes=changes):
+                with self.assertRaisesRegex(ValueError, message):
+                    isolate(changes, probe)
+
+    def test_diff_generated_changes_are_accepted(self):
+        good = {"a": "1", "b": "1", "c": "1"}
+        bad = {"b": "2", "c": "1", "d": "1"}
+        calls = []
+
+        def probe(changes):
+            calls.append(changes)
+            return (Outcome.FAIL if "b" in {c.name for c in changes} else Outcome.PASS, "test")
+
+        result = isolate(diff(good, bad), probe)
+        self.assertEqual(result.status, "FOUND")
+        self.assertEqual([c.name for c in result.changes], ["b"])
+        self.assertTrue(calls)
+
     def test_integer_budget_preserves_complete_repeat_groups(self):
         for budget, repeats, expected_calls in ((2, 1, 2), (4, 2, 4), (5, 2, 4)):
             with self.subTest(budget=budget, repeats=repeats):
